@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<title>水槽のインク</title>
+<meta name="claude:search" content="Real-time 3D simulation of coloured ink dropped into a tank of still water. Tap above the water to let a drop fall from that height, or hold and drag to pour a thin stream; it sinks, rolls into rings, and unfolds into veils and filaments. Choose ink colours, pick a kind of ink or set its weight, thickness and diffusion, pause to look. White backlit water whose walls are the edges of the window filling the screen, ink colours in a row below.">
+<style>
+:root{color-scheme:light;--ink:#17181c;--line:#d9d7d9;--act:#0d4f9e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#f4f5f6;color:var(--ink);font:16px/1.5 "Hiragino Sans","Noto Sans JP",sans-serif;overflow:hidden;display:flex;flex-direction:column}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+#stage{position:relative;flex:1;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#cap{position:absolute;left:16px;top:14px;right:100px;pointer-events:none}
+h1{margin:0;font-size:18px;line-height:1.3}
+#cap p{margin:2px 0 0;font-size:14px;color:#55565d}
+#snd{position:absolute;right:12px;top:10px;min-width:72px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#ffffffd9;font-size:14px;cursor:pointer}
+#hud{position:absolute;left:16px;right:16px;bottom:10px;display:flex;align-items:end;font-size:13px;color:#3c3d44;pointer-events:none}
+#bar{margin-left:auto;font-style:normal;text-align:center;border-bottom:2px solid #3c3d44}
+footer{position:relative;background:#fff;border-top:1px solid var(--line);padding:8px 12px max(8px,env(safe-area-inset-bottom))}
+#inks{display:flex;gap:2px;max-width:460px;margin:auto}
+#inks button{flex:1;border:0;background:none;padding:4px 0;min-height:56px;font-size:13px;line-height:1.2;cursor:pointer;border-radius:10px}
+#inks i{display:block;width:28px;height:28px;margin:0 auto 4px;border-radius:50%;box-shadow:inset 0 0 0 1px #0003}
+#inks [aria-pressed=true]{background:#e6eef8;font-weight:700}
+.seg{grid-column:1/-1;display:flex;gap:6px;align-items:center;margin:4px 0;font-size:13px}.seg button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 4px;font-size:14px;cursor:pointer}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
+.act{display:flex;gap:6px;max-width:760px;margin:6px auto 0}
+.act button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 4px;font-size:14px;cursor:pointer}
+.act [aria-expanded=true],.act [aria-pressed=true]{background:var(--ink);color:#fff}
+#panel{position:absolute;bottom:100%;left:0;right:0;padding:8px max(16px,50% - 380px);background:#fffffff2;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));column-gap:24px;max-height:62vh;overflow-y:auto}
+#panel[hidden]{display:none}
+#panel label{display:block;font-size:13px;line-height:1.3;padding-top:4px}
+input[type=range]{display:block;width:100%;height:34px;margin:0;accent-color:var(--act)}
+</style></head><body>
+<main id="stage"><canvas id="c" aria-label="水槽。タップした位置の上からインクが落ちる"></canvas>
+<div id="cap"><h1>水槽のインク</h1><p id="msg">水面の上をタップ。高さで落ち方が変わる<br>長押しで注ぐ</p></div>
+<button id="snd" aria-pressed="true">音 オン</button>
+<div id="hud"><span id="spd"></span><i id="bar">10 mm</i></div></main>
+<footer>
+<div id="panel" hidden>
+<div class="seg" id="kind" role="group" aria-label="インクの種類"><button data-k=".1,1,1">水性</button><button data-k=".25,1,1">食紅</button><button data-k=".05,1,6">ふわっと</button><button data-k="1.5,4,1">墨</button><button data-k="2,25,1">とろみ</button></div>
+<label for="vol"><span>1滴の量 <output></output></span><input id="vol" data-u="µL" type="range" min="5" max="60" step="1" value="30"></label>
+<label for="heavy"><span>重さ（水との差） <output></output></span><input id="heavy" data-u="%" type="range" min="-1" max="5" step=".05" value=".1"></label>
+<label for="visc"><span>粘り気（水=1） <output></output></span><input id="visc" data-u="倍" type="range" min="1" max="40" step="1" value="1"></label>
+<label for="diff"><span>拡散しやすさ <output></output></span><input id="diff" data-u="倍" type="range" min="1" max="60" step="1" value="1"></label>
+<label for="dens"><span>インクの濃さ <output></output></span><input id="dens" data-u="倍" type="range" min=".2" max="2.5" step=".1" value="1"></label>
+<label for="tau"><span>なじむ時間 約<output></output></span><input id="tau" data-u="秒" type="range" min="10" max="180" step="5" value="40"></label>
+<label for="calm"><span>水の揺れ <output></output></span><input id="calm" data-u="mm/秒" type="range" min="0" max="8" step=".5" value="2.5"></label>
+<div class="seg" id="qual" role="group" aria-label="画の細かさ。変えると新しい水になる"><span>細かさ</span><button data-q="std" aria-pressed="false">標準</button><button data-q="high" aria-pressed="true">高</button><button data-q="max" aria-pressed="false">最高</button></div>
+</div>
+<div id="inks" role="group" aria-label="インクの色"></div>
+<div class="act"><button id="pause" aria-pressed="false">止める</button><button id="clear">新しい水</button><button id="more" aria-expanded="false" aria-controls="panel">調整</button></div>
+</footer>
+<script>
+{
+const $=i=>document.getElementById(i),cv=$('c'),stage=$('stage'),U=Math.random;
+// 1mmあたりの光の吸い方 [赤,緑,青の光] と、白の顔料。薄いと明るく、厚いと深い色になる
+const INKS=[['黒',[1.1,1.06,.94,0],'#1d1b20'],['赤',[.03,1.08,1.2,0],'#d92b1c'],['橙',[.025,.5,1.7,0],'#f08a12'],['黄',[.008,.14,1.35,0],'#f6cf1e'],['緑',[1.35,.28,.85,0],'#1d8752'],['青',[1.6,.56,.08,0],'#1272c4'],['紫',[.82,1.12,.22,0],'#46309a'],['白',[0,0,0,1],'#ffffff']];
+let ink=6;const num=k=>+$(k).value;
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance',preserveDrawingBuffer:true});
+const fail=t=>{$('msg').textContent=t};
+const G=`#version 300 es
+precision highp float;precision highp int;precision highp sampler2D;
+uniform ivec3 N;uniform ivec2 TT;
+// 立体の格子を、断面を並べた1枚の絵として持つ
+ivec2 at(ivec3 c){return ivec2(c.z%TT.x,c.z/TT.x)*N.xy+c.xy;}
+float tri(sampler2D t,vec3 p,int k){p=clamp(p,vec3(.5),vec3(N)-.5);float z=p.z-.5,a=floor(z);int i=int(a),j=min(i+1,N.z-1);vec2 s=vec2(N.xy*TT);
+return mix(textureLod(t,(vec2(i%TT.x,i/TT.x)*vec2(N.xy)+p.xy)/s,0.)[k],textureLod(t,(vec2(j%TT.x,j/TT.x)*vec2(N.xy)+p.xy)/s,0.)[k],z-a);}
+vec3 vel(sampler2D t,vec3 p){return vec3(tri(t,p+vec3(.5,0,0),0),tri(t,p+vec3(0,.5,0),1),tri(t,p+vec3(0,0,.5),2));}
+float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec2 e=vec2(0,1);
+return mix(mix(mix(h3(i),h3(i+e.yxx),f.x),mix(h3(i+e.xyx),h3(i+e.yyx),f.x),f.y),mix(mix(h3(i+e.xxy),h3(i+e.yxy),f.x),mix(h3(i+e.xyy),h3(i+e.yyy),f.x),f.y),f.z)*2.-1.;}
+`,CELL=`
+ivec3 cell(){ivec2 f=ivec2(gl_FragCoord.xy),t=f/N.xy;int z=t.y*TT.x+t.x;if(t.x>=TT.x||z>=N.z)discard;return ivec3(f-t*N.xy,z);}
+const ivec3 X=ivec3(1,0,0),Y=ivec3(0,1,0),Z=ivec3(0,0,1);
+vec3 face(int k,vec3 c){return c+(k==0?vec3(0,.5,.5):k==1?vec3(.5,0,.5):vec3(.5,.5,0));}
+`;
+const FV=`#version 300 es
+void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);gl_Position=vec4(p,0,1);}`;
+// 流れに乗せて運ぶ。行って戻って、ずれた分を補正し、渦がなまるのを防ぐ
+const ADV=G+CELL+`uniform sampler2D V,Q;uniform float dt;out vec4 o;
+void main(){vec3 c=vec3(cell());vec4 r=vec4(0);for(int k=0;k<3;k++){vec3 p=face(k,c),m=p-.5*dt*vel(V,p);p-=dt*vel(V,m);p[k]+=.5;r[k]=tri(Q,p,k);}o=r;}`;
+const COR=G+CELL+`uniform sampler2D V,Q,B;uniform float dt;out vec4 o;
+void main(){ivec3 ci=cell();vec3 c=vec3(ci);vec3 v0=texelFetch(V,at(ci),0).xyz,f=texelFetch(Q,at(ci),0).xyz,b=texelFetch(B,at(ci),0).xyz,r;
+for(int k=0;k<3;k++){vec3 p=face(k,c),m=p-.5*dt*vel(V,p);p-=dt*vel(V,m);p[k]+=.5;p=clamp(p,vec3(.5),vec3(N)-.5);ivec3 i=ivec3(floor(p-.5));float lo=1e9,hi=-1e9;
+for(int n=0;n<8;n++){float s=texelFetch(V,at(min(i+ivec3(n&1,(n>>1)&1,n>>2),N-1)),0)[k];lo=min(lo,s);hi=max(hi,s);}
+r[k]=clamp(f[k]+.5*(v0[k]-b[k]),lo,hi);}o=vec4(r,0);}`;
+// 重いインクは沈む + 水の粘り + 水槽にもともとある、ゆっくりした揺れ
+const FOR=G+CELL+`uniform sampler2D V,C;uniform float dt,grav,amb,time;uniform vec4 spot[4],kick[4];out vec4 o;
+void main(){ivec3 c=cell();ivec3 a=ivec3(0),b=N-1;vec3 v=texelFetch(V,at(c),0).xyz;
+vec2 q=.5*(texelFetch(C,at(c),0).rg+texelFetch(C,at(max(c-Y,a)),0).rg);v.y-=grav*dt*q.g*min(1.,1.2/max(q.r,1e-3));
+vec3 p=vec3(c)+.5,w=p*6.2832/float(N.x);float t=time*.13;
+vec3 A=vec3(sin(w.z*1.1+t)+cos(w.y*.9-t*.8),sin(w.x+t*1.1)+cos(w.z*1.3+t*.6),sin(w.y*1.2-t*.7)+cos(w.x*.8+t));
+vec3 W=w*2.3;A+=.7*vec3(sin(W.z-t*1.7)+cos(W.y+t*1.3),sin(W.x-t*1.5)+cos(W.z+t*1.9),sin(W.y+t*1.1)+cos(W.x-t*1.6));
+v+=(A*amb*.5-v)*dt*.09;
+for(int i=0;i<4;i++){float R=spot[i].w;if(R<=0.)continue;float l=length((p-spot[i].xyz)*vec3(1,.8,1))/R;float s=1.-smoothstep(.55,1.25,l);if(s<=0.)continue;
+vec3 n=vec3(vn(p/R*1.7+kick[i].w),vn(p/R*1.7+kick[i].w+17.),vn(p/R*1.7+kick[i].w+41.));
+v=mix(v,kick[i].xyz+n*length(kick[i].xyz)*.32,s);}
+if(c.x==0||c.x==N.x-1)v.yz*=.75;if(c.y==0)v.xz*=.75;if(c.z==0||c.z==N.z-1)v.xy*=.75;o=vec4(v,0);}`;
+// 粘り気：インクが濃い場所ほどねばる（対数で混ざる）。安定に解くため反復する
+const VIS=G+CELL+`uniform sampler2D V,Q,C;uniform float k;out vec4 o;void main(){ivec3 c=cell();ivec3 a=ivec3(0),b=N-1;vec2 m=texelFetch(C,at(c),0).rb;float al=k*exp(m.y*min(1.,1./max(m.x,1e-3)));
+vec3 L=texelFetch(V,at(min(c+X,b)),0).xyz+texelFetch(V,at(max(c-X,a)),0).xyz+texelFetch(V,at(min(c+Y,b)),0).xyz+texelFetch(V,at(max(c-Y,a)),0).xyz+texelFetch(V,at(min(c+Z,b)),0).xyz+texelFetch(V,at(max(c-Z,a)),0).xyz;
+o=vec4((texelFetch(Q,at(c),0).xyz+al*L)/(1.+6.*al),0);}`;
+const DIV=G+CELL+`uniform sampler2D V,P;out vec4 o;void main(){ivec3 c=cell();vec3 v=texelFetch(V,at(c),0).xyz;
+if(c.x==0)v.x=0.;if(c.y==0)v.y=0.;if(c.z==0)v.z=0.;
+float a=c.x+1<N.x?texelFetch(V,at(c+X),0).x:0.,b=c.y+1<N.y?texelFetch(V,at(c+Y),0).y:0.,d=c.z+1<N.z?texelFetch(V,at(c+Z),0).z:0.;
+o=vec4(texelFetch(P,at(c),0).r,a-v.x+b-v.y+d-v.z,0,1);}`;
+// 水は縮まない：圧力を解いて流れを整える（赤黒SOR）
+const SOR=G+CELL+`uniform sampler2D P;uniform float par,om;out vec4 o;void main(){ivec3 c=cell();vec2 p=texelFetch(P,at(c),0).rg;
+if(((c.x+c.y+c.z)&1)==int(par)){float s=0.,n=0.;
+if(c.x>0){s+=texelFetch(P,at(c-X),0).r;n++;}if(c.x<N.x-1){s+=texelFetch(P,at(c+X),0).r;n++;}
+if(c.y>0){s+=texelFetch(P,at(c-Y),0).r;n++;}if(c.y<N.y-1){s+=texelFetch(P,at(c+Y),0).r;n++;}
+if(c.z>0){s+=texelFetch(P,at(c-Z),0).r;n++;}if(c.z<N.z-1){s+=texelFetch(P,at(c+Z),0).r;n++;}
+p.r=mix(p.r,(s-p.g)/n,om);}o=vec4(p,0,1);}`;
+const GRA=G+CELL+`uniform sampler2D V,P;out vec4 o;void main(){ivec3 c=cell();vec3 v=texelFetch(V,at(c),0).xyz;float p=texelFetch(P,at(c),0).r;
+v.x=c.x>0?v.x-p+texelFetch(P,at(c-X),0).r:0.;v.y=c.y>0?v.y-p+texelFetch(P,at(c-Y),0).r:0.;v.z=c.z>0?v.z-p+texelFetch(P,at(c-Z),0).r:0.;o=vec4(v,0);}`;
+// 粒を流れで運び、形も流れで引き伸ばす。形は広がりの行列Σ（mm²）：dΣ/dt = GΣ+ΣGᵀ+2D、G=流れの勾配
+const MOV=G+`uniform sampler2D V,S,I,Sa,Sb;uniform float dt,now,tau;layout(location=0)out vec4 o;layout(location=1)out vec4 oa;layout(location=2)out vec4 ob;
+void main(){ivec2 u=ivec2(gl_FragCoord.xy);vec4 s=texelFetch(S,u,0),a=texelFetch(Sa,u,0),b=texelFetch(Sb,u,0);o=s;oa=a;ob=b;if(s.w<=0.)return;
+vec3 v0=vel(V,s.xyz),m=s.xyz+.5*dt*v0,v=vel(V,m);
+mat3 g=mat3(vel(V,m+vec3(.5,0,0))-vel(V,m-vec3(.5,0,0)),vel(V,m+vec3(0,.5,0))-vel(V,m-vec3(0,.5,0)),vel(V,m+vec3(0,0,.5))-vel(V,m-vec3(0,0,.5)))*dt;
+g-=mat3((g[0][0]+g[1][1]+g[2][2])/3.);mat3 A=mat3(1)+g+.5*g*g,M=mat3(a.x,a.w,b.x,a.w,a.y,b.y,b.x,b.y,a.z);
+float d=fract(texelFetch(I,u,0).w)*100.*.0005;M=A*M*transpose(A)+mat3(2.*d*dt);
+float t=M[0][0]+M[1][1]+M[2][2];const float CAP=1.2;
+if(t>CAP){vec3 e=M[0][0]>M[1][1]?(M[0][0]>M[2][2]?M[0]:M[2]):(M[1][1]>M[2][2]?M[1]:M[2]);for(int i=0;i<4;i++)e=normalize(M*e);float l=dot(e,M*e);if(l>CAP)M-=(l-CAP)*outerProduct(e,e);}
+oa=vec4(M[0][0],M[1][1],M[2][2],M[0][1]);
+// 水のゆるい対流でなじむ分。年齢とともに速くなる
+float ag=(now-texelFetch(I,u,0).y)/tau;ob=vec4(M[0][2],M[1][2],min(.05,b.z+dt*.04/tau*smoothstep(.5,1.6,ag)),0);
+o.xyz=clamp(s.xyz+dt*v,vec3(.02),vec3(N)-.02);}`;
+// 大きくぼけた粒ほど粗い段に描く。段0=全面、段k=1/2^k（外側に余白つき、上の段に横並び）
+const LV=`
+const float MG=.12;
+vec2 lsize(vec2 B,int k){return k==0?B:floor(B/exp2(float(k)));}
+vec2 lorg(vec2 B,int k){float x=0.;for(int i=1;i<k;i++)x+=lsize(B,i).x;return k==0?vec2(0):vec2(x,B.y);}
+`;
+// 粒の体積を格子に配り、重さを水に伝える
+const DEPV=G+`uniform sampler2D S,I;uniform float vol,now,tau;flat out vec3 q;flat out vec2 e;void main(){ivec2 u=ivec2(gl_VertexID&1023,gl_VertexID>>10);vec4 s=texelFetch(S,u,0);
+vec3 p=clamp(s.xyz,vec3(.5),vec3(N)-.501);float z=p.z-.5,a=floor(z);int i=min(int(a)+gl_InstanceID,N.z-1);float w=gl_InstanceID==0?1.-(z-a):z-a;
+vec2 g=vec2(i%TT.x,i/TT.x)*vec2(N.xy)+p.xy;q=vec3(g,w*vol);vec4 k=texelFetch(I,u,0);float ag=(now-k.y)/tau;e=vec2(k.z*.01,floor(k.w)*.01)*exp(-ag*ag);gl_PointSize=2.;gl_Position=vec4(s.w>0.?g/vec2(N.xy*TT)*2.-1.:vec2(9),0,1);}`;
+const DEPF=`#version 300 es
+precision highp float;flat in vec3 q;flat in vec2 e;out vec4 o;void main(){vec2 d=max(vec2(0),1.-abs(gl_FragCoord.xy-q.xy));float w=d.x*d.y*q.z;o=vec4(w,w*e.x,w*e.y,0);}`;
+// 粒を光の吸収量として重ねる。分子拡散 σ²=2Dt で少しずつ太る
+const DRWV=G+LV+`uniform sampler2D S,I,C0,Sa,Sb;uniform float mm,now,dens,ppm,head,full,vol,s0,tau,vx,vy,oy;uniform vec4 col[8];uniform vec2 B,AT;flat out vec4 k;flat out vec4 box;out vec2 q;void main(){ivec2 u=ivec2(gl_InstanceID&1023,gl_InstanceID>>10);vec4 s=texelFetch(S,u,0);
+gl_Position=vec4(9,9,0,1);k=vec4(0);box=vec4(0);q=vec2(0);if(s.w<=0.)return;vec4 a=texelFetch(I,u,0),m=texelFetch(Sa,u,0),n=texelFetch(Sb,u,0);
+vec2 c=vec2(N.xy)*.5;float per=400./(400.+(s.z-float(N.z)*.5)*mm);vec2 p=(c+(s.xy-c)*per-vec2((float(N.x)-vx)*.5,-oy))/vec2(vx,vy);if(p.x<-.4||p.x>1.4)return;float fade=1.-smoothstep(.5,3.,(now-a.y)/tau);if(fade<=0.)return;
+// 引き伸ばされた粒を、横から見た楕円として描く。重なりが十分なら枚数を間引く
+float det=m.x*(m.y*m.z-n.y*n.y)-m.w*(m.w*m.z-n.y*n.x)+n.x*(m.w*n.y-m.y*n.x);
+float f=clamp(3.*s0*s0*s0/sqrt(max(det,1e-12)),.4,1.);if(fract(float(gl_InstanceID)*.6180339887)>f)return;
+float e=.45/(ppm*ppm)+.006*(1.-smoothstep(0.,.03,tri(C0,s.xyz,0)));e+=n.z;float x=m.x+e,y=m.y+e,h=(x+y)*.5,w=sqrt(max(0.,(x-y)*(x-y)*.25+m.w*m.w));
+float l1=sqrt(h+w),l2=sqrt(max(h-w,e));vec2 ax=w<1e-7?vec2(1,0):normalize(x>y?vec2(x-h+w,m.w):vec2(m.w,y-h+w));
+int L=int(clamp(ceil(log2(l2*ppm/1.9)),0.,6.));vec2 z=lsize(B,L),o=lorg(B,L);float pp=L==0?ppm:z.x/(B.x/ppm*(1.+2.*MG));
+vec2 g=L==0?p:(p+MG)/(1.+2.*MG);k=col[int(a.x)]*fade*dens*vol/f/(6.2832*l1*l2)*(full>.5?smoothstep(0.,70.,mod(float(u.y)-head,512.)):1.);
+q=(vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.)*2.4;box=vec4(o,o+z);gl_Position=vec4((o+g*z+(ax*q.x*l1+vec2(-ax.y,ax.x)*q.y*l2)*pp)/AT*2.-1.,0,1);}`;
+const DRWF=`#version 300 es
+precision highp float;flat in vec4 k,box;in vec2 q;out vec4 o;void main(){if(any(lessThan(gl_FragCoord.xy,box.xy))||any(greaterThan(gl_FragCoord.xy,box.zw)))discard;float r=dot(q,q);if(r>5.76)discard;o=k*(exp(-.5*r)-.056)*1.22;}`;
+const CUB=`
+vec4 cub(sampler2D t,vec2 x,vec2 lo,vec2 hi,vec2 s){x-=.5;vec2 f=fract(x);x-=f;vec2 a=f*f,b=a*f,w0=(1.-3.*f+3.*a-b)/6.,w1=(4.-6.*a+3.*b)/6.,w3=b/6.,w2=1.-w0-w1-w3,g0=w0+w1,g1=w2+w3;
+vec2 p=clamp(x-.5+w1/g0,lo,hi)/s,q=clamp(x+1.5+w3/g1,lo,hi)/s;
+return (textureLod(t,p,0.)*g0.x+textureLod(t,vec2(q.x,p.y),0.)*g1.x)*g0.y+(textureLod(t,vec2(p.x,q.y),0.)*g0.x+textureLod(t,q,0.)*g1.x)*g1.y;}
+`;
+// 粗い段をまとめる。底・水面からはみ出したにじみは、内側へ折り返す
+const MIX=G+LV+CUB+`uniform sampler2D D;uniform vec2 B,AT,C;uniform float top,low,side;out vec4 o;
+vec4 lv(int k,vec2 u){if(u.x<-MG||u.y<-MG||u.x>1.+MG||u.y>1.+MG)return vec4(0);vec2 z=lsize(B,k),g=lorg(B,k);return cub(D,g+(u+MG)/(1.+2.*MG)*z,g+.5,g+z-.5,AT);}
+void main(){vec2 u=gl_FragCoord.xy/C;o=vec4(0);for(int k=1;k<=6;k++){o+=lv(k,u)+lv(k,vec2(2.*side-u.x,u.y))+lv(k,vec2(2.-2.*side-u.x,u.y))+lv(k,vec2(u.x,2.*low-u.y));if(u.y<=top)o+=lv(k,vec2(u.x,2.*top-u.y));}}`;
+const FIN=G+CUB+`uniform sampler2D D,M;uniform vec2 C,B,AT,MS,box;uniform float surf,mmpx,time,reach,vh,sh;uniform vec4 tint,tlow;uniform vec4 fall[4],fc[4],wav[4];out vec4 o;
+vec3 back(vec2 u){vec2 q=(u-.5)*vec2(C.x/C.y,1);return mix(vec3(.985,.99,.995),vec3(.86,.885,.905),smoothstep(.15,1.15,length(q*vec2(1.1,.95))));}
+// 水の中の色（x,yはmm）
+vec3 water(vec2 p){vec2 u=p/vec2(C.x*mmpx,vh);vec4 m=textureLod(D,clamp(u*B,vec2(.5),B-.5)/AT,0.)+cub(M,u*MS,vec2(.5),MS-.5,MS);
+m+=tint+tlow*cos(3.1416*clamp((p.y-box.y)/sh,0.,1.));float w=m.a;vec3 c=back(u)*vec3(.982,.993,.995)*exp(-m.rgb/(1.+.9*w));return mix(c,vec3(.93,.935,.94)*exp(-m.rgb*.25),(1.-exp(-1.3*w))*.8);}
+float line(float d,float w){return exp(-d*d/(w*w));}
+void main(){vec2 u=gl_FragCoord.xy/C;vec2 p=vec2(gl_FragCoord.x*mmpx,u.y*vh);float W=C.x*mmpx,ys=surf,px=mmpx*1.6;
+for(int i=0;i<4;i++)if(wav[i].z>0.){float d=abs(p.x-wav[i].x),t=wav[i].y;ys+=wav[i].z*exp(-t*3.2)*cos(d*1.5-t*34.)*exp(-d*.09)*smoothstep(0.,d/230.+.001,t);}
+float ed=min(p.x,W-p.x)-box.x;ys+=.8*exp(-max(ed,0.)/.8);
+vec3 bg=back(u),c=bg;float a=p.y-ys;
+c=mix(water(p),bg,smoothstep(-px,px,a));c*=1.-.22*line(a+.32,.26)-.10*line(a-.12,.12);
+for(int i=0;i<4;i++)if(fall[i].z>0.){vec2 d=p-fall[i].xy;bool st=fall[i].w>50.;d.y/=st?1.:fall[i].w;float l=(st?abs(d.x):length(d))/fall[i].z;float s=1.-smoothstep(1.-px/fall[i].z,1.+px/fall[i].z,l);float z=sqrt(max(0.,1.-l*l));
+ vec3 k=bg*exp(-fc[i].rgb*fall[i].z*2.*z)*(1.-.35*pow(1.-z,2.));k=mix(k,vec3(.9)*(.75+.25*z),fc[i].a);
+ c=mix(c,k,s*(st?smoothstep(-reach-px,-reach+px,a)*smoothstep(px,-px,d.y):step(0.,a)));}
+c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5)-.5)/255.;o=vec4(c,1);}`;
+if(!gl)fail('この端末ではWebGL2が使えないため表示できません');
+else{
+const E=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+const prog=(fs,vs=FV)=>{const p=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,vs],[gl.FRAGMENT_SHADER,fs]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);if(!gl.getShaderParameter(h,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(h));gl.attachShader(p,h)}
+ gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const u={};for(let i=0,n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i<n;i++){const a=gl.getActiveUniform(p,i);u[a.name.replace('[0]','')]=[gl.getUniformLocation(p,a.name),a.type]}return{p,u}};
+const pAdv=prog(ADV),pCor=prog(COR),pFor=prog(FOR),pDiv=prog(DIV),pSor=prog(SOR),pGra=prog(GRA),pMov=prog(MOV),pVis=prog(VIS),pDep=prog(DEPF,DEPV),pDrw=prog(DRWF,DRWV),pMix=prog(MIX),pFin=prog(FIN);
+gl.bindVertexArray(gl.createVertexArray());
+let pool=[];
+const tex=(w,h,i,lin)=>{const t=gl.createTexture(),f=lin?gl.LINEAR:gl.NEAREST;gl.bindTexture(gl.TEXTURE_2D,t);gl.texStorage2D(gl.TEXTURE_2D,1,i,w,h);for(const[k,v]of[[gl.TEXTURE_MIN_FILTER,f],[gl.TEXTURE_MAG_FILTER,f],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,k,v);
+ const b=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,b);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t,0);const o={t,b,w,h};o.ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);pool.push(o);return o};
+const F32=tex(4,4,gl.RGBA32F).ok?gl.RGBA32F:gl.RGBA16F;
+let N,TT,mm,surf,VX,VY,VW,VH,SY;const X0=()=>-ML;
+const set=(P,u)=>{gl.useProgram(P.p);let n=0;for(const k in u){const a=P.u[k];if(!a)continue;const v=u[k],t=a[1];
+ if(t===gl.SAMPLER_2D){gl.activeTexture(gl.TEXTURE0+n);gl.bindTexture(gl.TEXTURE_2D,v.t);gl.uniform1i(a[0],n++)}
+ else if(t===gl.INT_VEC3)gl.uniform3iv(a[0],v);else if(t===gl.INT_VEC2)gl.uniform2iv(a[0],v);else if(t===gl.FLOAT_VEC4)gl.uniform4fv(a[0],v);else if(t===gl.FLOAT_VEC2)gl.uniform2fv(a[0],v);else gl.uniform1f(a[0],v)}};
+const run=(P,d,u)=>{set(P,{N,TT,...u});gl.bindFramebuffer(gl.FRAMEBUFFER,d?d.b:null);gl.viewport(0,0,d?d.w:cv.width,d?d.h:cv.height);gl.drawArrays(gl.TRIANGLES,0,3)};
+const PW=1024,PH=512,PV=25/30720,S0=.075; // 粒1個 = 約0.0008µL、はじめの太さ0.075mm
+// 画面の左右と下のふちが、そのまま水槽の壁と底。水面の上にAIRmm
+const ML=0,MB=0,AIR=22,QUAL={std:[6000,38,2],high:[9300,46,3],max:[14000,54,3]};let qual='high',ds=.9
+let V,V1,V2,V3,Pr,Pr1,C,S,S1,I,D,row=0,used=0,now=0,queue=[],spots=[],waves=[],born=0;
+let M,B;const screen=()=>{for(const o of[D,M]){const k=pool.indexOf(o);if(k>=0){gl.deleteTexture(o.t);gl.deleteFramebuffer(o.b);pool.splice(k,1)}}
+ B=[cv.width*ds|0,cv.height*ds|0];D=tex(B[0],B[1]+(B[1]>>1)+1,gl.RGBA16F,1);M=tex(B[0]>>1,B[1]>>1,gl.RGBA16F,1)};
+const body=()=>{const o=tex(PW,PH,F32);o.x=tex(PW,PH,F32);o.y=tex(PW,PH,F32);gl.bindFramebuffer(gl.FRAMEBUFFER,o.b);[o.x,o.y].forEach((t,i)=>gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1+i,gl.TEXTURE_2D,t.t,0));gl.drawBuffers([0,1,2].map(i=>gl.COLOR_ATTACHMENT0+i));return o};
+const build=()=>{pool.forEach(o=>{gl.deleteTexture(o.t);gl.deleteFramebuffer(o.b)});pool=[];
+ const r=stage.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,QUAL[qual][2]);cv.width=r.width*d|0;cv.height=r.height*d|0;
+ const q=+(new URLSearchParams(location.search).get('cells')||QUAL[qual][0]),NZ=QUAL[qual][1],a=r.width/r.height;
+ if(a<.75){VW=48;VH=48/a}else{VH=80;VW=80*a}const iw=VW-2*ML,wh=Math.max(20,VH-MB-Math.min(AIR,VH*.34)),NX=Math.round(Math.sqrt(q*Math.min(1.7,Math.max(1,iw*wh/3000))*iw/wh)/2)*2;mm=iw/NX;const ny=Math.round(wh/mm);VX=VW/mm;VY=VH/mm;N=[NX,ny,NZ];const tx=Math.ceil(Math.sqrt(NZ*ny/NX));TT=[tx,Math.ceil(NZ/tx)];surf=ny*mm;SY=MB+surf;
+ const w=NX*TT[0],h=ny*TT[1];V=tex(w,h,gl.RGBA16F,1);V1=tex(w,h,gl.RGBA16F,1);V2=tex(w,h,gl.RGBA16F,1);V3=tex(w,h,gl.RGBA16F,1);Pr=tex(w,h,F32);Pr1=tex(w,h,F32);C=tex(w,h,gl.RGBA16F,1);
+ S=body();S1=body();I=tex(PW,PH,gl.RGBA32F);screen();row=used=0;thick=1;queue=[];spots=[];waves=[];
+ $('bar').style.width=r.width/VW*10+'px';batch=[];tone=[0,0,0,0]};
+// 粒を置く。偏りの少ない数列で詰めて、ざらつきを抑える
+const g1=.8191725133961645,g2=.6710436067037893,g3=.5497004779019702;
+let batch=[],tone=[0,0,0,0];
+const blend=()=>{const t=[...tone],l=[0,0,0,0],T=num('tau'),k=4.2*num('dens')/(N[0]*N[1]*mm*mm);batch=batch.filter(b=>{const a=(now-b.t)/T,x=Math.min(1,Math.max(0,(a-.5)/2.5)),u=b.gone?1:x*x*(3-2*x),c=INKS[b.i][1];
+ for(let j=0;j<4;j++){t[j]+=c[j]*b.v*u;l[j]+=c[j]*b.v*u*.9*Math.exp(-1.2*Math.max(0,a-.5))}if(a>6||b.gone){for(let j=0;j<4;j++)tone[j]+=c[j]*b.v;return false}return true});return{tint:t.map(v=>v*k),tlow:l.map(v=>v*k)}};
+const spawn=(cx,cy,cz,R,uL,i,sy,seed,cyl,m)=>{let rows=Math.max(1,Math.round(uL/PV/PW));const code=Math.round(Math.log(m.visc)*100)+m.diff/100;const p=new Float32Array(rows*PW*4),a=new Float32Array(rows*PW*4),sa=new Float32Array(rows*PW*4),sb=new Float32Array(rows*PW*4);let n=0,k=seed*1e4|0;
+ const s1=seed*7,s2=seed*13;
+ while(n<rows*PW){k++;let x=(k*g1%1)*2-1,y=(k*g2%1)*2-1,z=(k*g3%1)*2-1;if(cyl==2?x*x+z*z>(.25+.75*(y*.5+.5)**2)**2:cyl?x*x+z*z>1:x*x+y*y+z*z>1)continue;
+  const w=cyl==1?1:cyl==3?1+.22*Math.sin(3*Math.atan2(z,x)+s1)+.16*Math.sin(7*Math.atan2(z,x)+s2):1+.07*Math.sin(3*Math.atan2(z,x)+s1)+.05*Math.sin(5*y+2*Math.atan2(z,x)+s2);
+  const o=n*4;p[o]=(cx+x*R*w)/mm;p[o+1]=Math.min((cy+y*R*sy)/mm,(surf-.1)/mm);p[o+2]=(cz+z*R*w)/mm;p[o+3]=1;sa[o]=sa[o+1]=sa[o+2]=S0*S0;a[o]=i;a[o+1]=now;a[o+2]=m.heavy;a[o+3]=code;n++}
+ for(const b of batch)if(used>=PH&&!b.gone&&(b.row-row+PH)%PH<rows)b.gone=1;batch.push({i,t:now,v:uL,row});
+ let o=0;while(rows){const m=Math.min(rows,PH-row);for(const[t,d]of[[S,p],[I,a],[S.x,sa],[S.y,sb]]){gl.bindTexture(gl.TEXTURE_2D,t.t);gl.texSubImage2D(gl.TEXTURE_2D,0,0,row,PW,m,gl.RGBA,gl.FLOAT,d,o*PW*4)}
+  row=(row+m)%PH;used=Math.max(used,row||PH);if(used<PH&&row===0)used=PH;o+=m;rows-=m}};
+const mix=()=>({heavy:num('heavy'),visc:num('visc'),diff:num('diff')});
+// x:画面の横位置(0-1) h:水面からの高さmm
+const drop=(x,v=num('vol'),i=ink,h=8)=>{const R=Math.cbrt(v*3/4/Math.PI);queue.push({x:Math.min(VW-ML-R-.3,Math.max(ML+R+.3,x*VW))-ML,z:N[2]*mm*(.5+(U()-.5)*.16),R,v,i,h,m:mix(),t:0,T:Math.sqrt(2*h/9810)})};
+let pour=null;
+const step=dt=>{now+=dt;if(queue.length||pour)thick=Math.max(thick,num('visc'));const sp=[],kk=[];
+ for(const q of queue){q.t+=dt;if(q.t>=q.T&&!q.hit){q.hit=1;const v=Math.sqrt(2*9810*q.h),u=.11*v*q.h/(q.h+12),lo=Math.exp(-q.h/16);
+  const fs=.12+.82*lo,sc=Math.cbrt(1-fs),rh=q.R*sc*.95,hy=surf-rh*1.15-q.R*.8*(1-lo),film=q.R*(1.9+1.1*lo+.5*U());
+  // 低く落とすほど、水面に薄く広がって残る。そこから重さで垂れる
+  spawn(q.x,surf-.12-q.v*fs/(Math.PI*film*film)/2,q.z,film,q.v*fs,q.i,q.v*fs/(Math.PI*film*film)/2/film,U(),3,q.m);spawn(q.x,hy,q.z,rh,q.v*(1-fs)*.75,q.i,1.1,U(),0,q.m);
+  // 着水のくぼみに沿って残ったインクが、細い尾になって垂れる
+  spawn(q.x,surf-q.R*sc*.95,q.z,q.R*sc*.42,q.v*(1-fs)*.25,q.i,2.2,U(),2,q.m);sp.push(q.x/mm,hy/mm,q.z/mm,rh*1.2/mm);kk.push((U()-.5)*u*.16/mm,-u/mm,(U()-.5)*u*.16/mm,U()*50);waves.push({x:q.x,t:0,a:Math.min(.8,.08+v/1500)});plink(q,v)}}
+ queue=queue.filter(q=>!q.hit);
+ if(pour){const R=.65,v=34,top=surf-.12;pour.a+=dt*Math.PI*R*R*v;const unit=PV*PW;pour.s??=U()*50;
+  if(pour.a>=unit){const L=unit/(Math.PI*R*R);pour.a-=unit;spawn(pour.x,top-pour.a/(Math.PI*R*R)-L/2,pour.z,R,unit,pour.i,L/2/R,U(),1,mix())}
+  if(sp.length<16){sp.push(pour.x/mm,(top-1)/mm,pour.z/mm,1.9/mm);kk.push(Math.sin(now*3.1+pour.s)*1.5/mm,-v/mm,Math.cos(now*2.3+pour.s)*1.5/mm,pour.s)}}
+ while(sp.length<16){sp.push(0,0,0,0);kk.push(0,0,0,0)}
+ waves.forEach(w=>w.t+=dt);waves=waves.filter(w=>w.t<2).slice(-4);
+ run(pAdv,V1,{V,Q:V,dt});run(pAdv,V2,{V,Q:V1,dt:-dt});run(pCor,V3,{V,Q:V1,B:V2,dt});
+ set(pDep,{N,TT,S,I,now,tau:num('tau'),vol:PV/mm**3});gl.bindFramebuffer(gl.FRAMEBUFFER,C.b);gl.viewport(0,0,C.w,C.h);gl.clear(gl.COLOR_BUFFER_BIT);
+ if(used){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.drawArraysInstanced(gl.POINTS,0,used*PW,2);gl.disable(gl.BLEND)}
+ run(pFor,V1,{V:V3,C,dt,grav:9810/mm,amb:num('calm')/mm,time:now,spot:sp.slice(0,16),kick:kk.slice(0,16)});
+ {let a=V1,b=V2;const n=thick>1.5?10:2;for(let i=0;i<n;i++){run(pVis,b,{V:a,Q:i?V3:V1,C,k:dt/mm**2});if(!i){const t=V3;V3=V1;V1=t;a=b;b=V1}else[a,b]=[b,a]}V1=a;V2=b}
+ run(pDiv,Pr1,{V:V1,P:Pr});[Pr,Pr1]=[Pr1,Pr];
+ for(let i=0;i<iters*2;i++){run(pSor,Pr1,{P:Pr,par:i&1,om:i<2?1:1.72});[Pr,Pr1]=[Pr1,Pr]}
+ run(pGra,V,{V:V1,P:Pr});
+ if(used){set(pMov,{N,TT,V,S,I,Sa:S.x,Sb:S.y,dt,now,tau:num('tau')});gl.bindFramebuffer(gl.FRAMEBUFFER,S1.b);gl.viewport(0,0,PW,used);gl.drawArrays(gl.TRIANGLES,0,3);[S,S1]=[S1,S]}};
+let iters=16,thick=1;
+const COL=INKS.flatMap(k=>k[1]);
+const draw=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,D.b);gl.viewport(0,0,D.w,D.h);gl.clear(gl.COLOR_BUFFER_BIT);
+ if(used){set(pDrw,{N,TT,S,I,C0:C,Sa:S.x,Sb:S.y,s0:S0,mm,now,head:row,full:used>=PH?1:0,vol:PV,dens:num('dens')*4.2,ppm:B[0]/(VX*mm),vx:VX,vy:VY,oy:MB/mm,tau:num('tau'),B,AT:[D.w,D.h],col:COL});gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,used*PW);gl.disable(gl.BLEND)}
+ run(pMix,M,{D,B,AT:[D.w,D.h],C:[M.w,M.h],top:SY/VH,low:MB/VH,side:ML/VW});
+ const f=[],fc=[],w=[];for(const q of queue.slice(0,4)){f.push(q.x-X0(),SY+q.R+Math.max(0,q.h-.5*9810*q.t*q.t),q.R,1);fc.push(...INKS[q.i][1].map((v,k)=>k<3?v*4.2*num('dens'):v))}
+ if(hold&&!pour&&f.length<16){const v=num('vol'),R=Math.cbrt(v*3/4/Math.PI);f.push(Math.min(VW-ML-R-.3,Math.max(ML+R+.3,hold.x*VW)),SY+R+hold.h,R,1.04);fc.push(...INKS[ink][1].map((v,k)=>k<3?v*4.2*num('dens'):v))}
+ if(pour&&f.length<16){f.push(pour.x-X0(),SY+pour.h+1,.66,90);fc.push(...INKS[pour.i][1].map((v,k)=>k<3?v*4.2*num('dens'):v))}
+ while(f.length<16){f.push(0,0,0,1);fc.push(0,0,0,0)}for(const q of waves)w.push(q.x-X0(),q.t,q.a,0);while(w.length<16)w.push(0,0,0,0);
+ run(pFin,null,{D,M,B,AT:[D.w,D.h],MS:[M.w,M.h],C:[cv.width,cv.height],surf:SY,sh:surf,box:[ML,MB],mmpx:VW/cv.width,vh:VH,...blend(),time:now,reach:pour?pour.a/(Math.PI*.4225)+.85:0,fall:f,fc,wav:w})};
+// 音：水に落ちた滴が閉じ込めた泡の響き（半径r mmの泡は約3260/r Hz）
+let ac,bus,nz,sound=1;
+const wake=()=>{if(!sound)return;try{if(!ac){ac=new(window.AudioContext||window.webkitAudioContext)();const n=ac.sampleRate,ir=ac.createBuffer(2,n*.9|0,n);for(const c of[0,1]){const b=ir.getChannelData(c);for(let i=0;i<b.length;i++)b[i]=(U()*2-1)*Math.exp(-i/n*7)}
+ nz=ac.createBuffer(1,n*.04|0,n);const b=nz.getChannelData(0);for(let i=0;i<b.length;i++)b[i]=U()*2-1;bus=ac.createGain();const r=ac.createConvolver(),g=ac.createGain();r.buffer=ir;g.gain.value=.16;bus.connect(ac.destination);bus.connect(r);r.connect(g);g.connect(ac.destination)}
+ if(ac.state!=='running')ac.resume().catch(()=>{})}catch{}};
+const plink=(q,v)=>{if(!sound||!ac||ac.state!=='running')return;const t=ac.currentTime+.004,vol=Math.min(1,.2+v/1500),n=ac.createBufferSource(),lp=ac.createBiquadFilter(),ng=ac.createGain();n.buffer=nz;lp.type='lowpass';lp.frequency.value=2400;ng.gain.setValueAtTime(.16*vol,t);ng.gain.exponentialRampToValueAtTime(.0005,t+.014);n.connect(lp);lp.connect(ng);ng.connect(bus);n.start(t);
+ const f=3260/(q.R*(.95+.35*U())),s=ac.createOscillator(),g=ac.createGain(),a=t+.022;s.frequency.setValueAtTime(f,a);s.frequency.exponentialRampToValueAtTime(f*1.16,a+.1);g.gain.setValueAtTime(.0001,a);g.gain.exponentialRampToValueAtTime(.34*vol,a+.003);g.gain.exponentialRampToValueAtTime(.0004,a+.12);s.connect(g);g.connect(bus);s.start(a);s.stop(a+.14)};
+// 操作
+let hold=null,paused=false,pt=0,acc=0,dirty=1,slow=0,fr=0,sim=0,wall=0;
+const at=e=>{const r=cv.getBoundingClientRect(),R=Math.cbrt(num('vol')*3/4/Math.PI);return{x:(e.clientX-r.left)/r.width,h:Math.max(1,(1-(e.clientY-r.top)/r.height)*VH-SY-R)}};
+const px0=x=>Math.min(VW-ML-1.5,Math.max(ML+1.5,x*VW))-ML;
+cv.addEventListener('pointerdown',e=>{if(e.button)return;e.preventDefault();try{cv.setPointerCapture(e.pointerId)}catch{}wake();hold={t:performance.now(),...at(e)};dirty=1});
+cv.addEventListener('pointermove',e=>{if(!hold)return;Object.assign(hold,at(e));if(pour){pour.x=px0(hold.x);pour.h=hold.h}dirty=1});
+cv.addEventListener('pointerup',()=>{if(!hold)return;wake();if(pour)pour=null;else{drop(hold.x,undefined,undefined,hold.h);go()}hold=null;$('cap').style.opacity=0});
+cv.addEventListener('pointercancel',()=>{hold=pour=null;dirty=1});cv.addEventListener('contextmenu',e=>e.preventDefault());
+const go=p=>{paused=!!p;$('pause').setAttribute('aria-pressed',paused);$('pause').textContent=paused?'動かす':'止める'};
+$('pause').onclick=()=>go(!paused);
+$('inks').innerHTML=INKS.map((k,i)=>`<button id="ink${i}" aria-pressed="${i===ink}"><i style="background:${k[2]}"></i>${k[0]}</button>`).join('');
+const pick=i=>{ink=i;[...$('inks').children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j))};[...$('inks').children].forEach((b,i)=>b.onclick=()=>pick(i));
+$('clear').onclick=()=>{build();pour=null;go(0);dirty=1};
+$('more').onclick=()=>{const o=$('panel').hidden;$('panel').hidden=!o;$('more').setAttribute('aria-expanded',o)};
+$('snd').onclick=()=>{sound^=1;$('snd').textContent=sound?'音 オン':'音 オフ';$('snd').setAttribute('aria-pressed',!!sound);wake()};
+const same=()=>document.querySelectorAll('#kind button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k.split(',').every((v,i)=>+v===num(['heavy','visc','diff'][i]))));
+document.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{b.dataset.k.split(',').forEach((v,i)=>$(['heavy','visc','diff'][i]).value=v);lab()});
+document.querySelectorAll('#qual button').forEach(b=>b.onclick=()=>{qual=b.dataset.q;ds=.9;iters=16;document.querySelectorAll('#qual button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('spd').textContent='';$('clear').onclick()});
+const lab=()=>{same();document.querySelectorAll('#panel input').forEach(e=>e.previousElementSibling.firstElementChild.textContent=e.value+' '+e.dataset.u)};$('panel').addEventListener('input',()=>{lab();dirty=1});
+const tick=t=>{requestAnimationFrame(tick);const dt=Math.min(.1,(t-pt)/1000);pt=t;if(document.hidden||dt<=0)return;
+ if(hold&&!pour&&performance.now()-hold.t>330){go(0);pour={x:px0(hold.x),h:hold.h,z:N[2]*mm*.5,i:ink,a:0}}
+ if(!paused&&(used||queue.length||pour)){acc+=dt;let n=0;while(acc>=1/60&&n<2){step(1/60);acc-=1/60;n++}if(acc>1/30)acc=0;sim+=n/60;wall+=dt;if(n)dirty=1;
+  if(wall>1.5){const q=sim/wall;$('spd').textContent=q<.9?`この端末では ${q.toFixed(1)}倍速`:'';if(q<.85){if(ds>.5){ds-=.15;screen()}else iters=Math.max(8,iters-2)}sim=wall=0}}
+ if(dirty){draw();dirty=0}};
+let bw,bh,tm;const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;clearTimeout(tm);if(Math.abs(w-bw)>40||Math.abs(h-bh)>bh*.15)tm=setTimeout(()=>{bw=w;bh=h;build();dirty=1},250)});
+const start=s=>{if(s?.p)for(const k in s.p)if($(k))$(k).value=s.p[k];if(s?.ink!=null)pick(s.ink);lab();bw=stage.clientWidth;bh=stage.clientHeight;build();ro.observe(stage);requestAnimationFrame(tick)};
+cv.addEventListener('webglcontextlost',()=>fail('描画が止まりました。ページを開き直してください'));
+window.tank={step,draw,drop,pour:p=>pour=p,info:()=>({N,TT,mm,used,surf,err:gl.getError(),vmax:(()=>{const b=new Float32Array(V.w*V.h*4);gl.bindFramebuffer(gl.FRAMEBUFFER,V.b);gl.readPixels(0,0,V.w,V.h,gl.RGBA,gl.FLOAT,b);let m=0;for(const x of b)m=Math.max(m,Math.abs(x));return m*mm})()})};
+const h=window.claude?.hot;h?.snapshot?.(()=>({p:Object.fromEntries(['vol','heavy','visc','diff','dens','calm','tau'].map(k=>[k,num(k)])),ink}));
+try{h?.ready?h.ready(start):start(h?.data)}catch(e){fail('この端末では表示できませんでした');console.error(e)}
+}
+}
+</script></body></html>
