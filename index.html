@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <title>インクのにじみ</title>
-<meta name="claude:search" content="Interactive simulation of coloured ink dropped on absorbent paper. Tap or hold the white sheet and a drop falls, spreads and soaks in real time outward through the fibres and separates into blue, red and yellow like paper chromatography. Choose dye ink, whose colours separate, or pigment ink, whose grains stay put, in several colours or plain water, and adjust drop volume in microlitres, height, dye separation and paper, or dry the sheet. Tilt the sheet with the phone's sensor or a small round pad and wet ink runs down in drips while it soaks in. Full-screen white paper with a row of ink colours at the bottom.">
+<meta name="claude:search" content="Interactive simulation of coloured ink dropped on absorbent paper. Tap or hold the white sheet and a drop falls, spreads and soaks in real time outward through the fibres and separates into blue, red and yellow like paper chromatography. Choose dye ink, whose colours separate, or pigment ink, whose grains stay put, in several colours or plain water, then dry the sheet or take a new one. Tilt the sheet with the phone's sensor or a small round pad and wet ink runs down in drips while it soaks in. Full-screen white paper with a row of ink colours at the bottom.">
 <style>
 :root{color-scheme:light;--ink:#17181c;--sheet:#fff;--line:#d9d7d9;--act:#0d4f9e}
 *{box-sizing:border-box;min-width:0}
@@ -44,12 +44,11 @@ footer{position:relative;background:var(--sheet);border-top:1px solid var(--line
 #inks button{flex:1;border:0;background:none;padding:4px 0;min-height:56px;font-size:13px;line-height:1.2;cursor:pointer;border-radius:10px}
 #inks i{display:block;width:28px;height:28px;margin:0 auto 4px;border-radius:50% 50% 50% 50%/58% 58% 42% 42%;box-shadow:inset 0 0 0 1px #0003}
 #inks [aria-pressed=true]{background:#e6eef8;font-weight:700}
-#kinds{display:flex;max-width:460px;margin:0 auto 4px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-#kinds button{flex:1;min-height:44px;border:0;background:#fff;font-size:15px;cursor:pointer}#kinds small{margin-left:8px;font-size:13px;color:#55565d}
-#kinds [aria-pressed=true]{background:var(--ink);color:#fff}#kinds [aria-pressed=true] small{color:#d5d4da}
+#kinds{flex:2;display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.act #kinds button{border:0;border-radius:0;min-height:42px}.act #kinds [aria-pressed=true]{background:var(--ink);color:#fff}
 .seg{grid-column:1/-1;display:flex;gap:6px;margin-bottom:4px}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
-.act{display:flex;gap:5px;justify-content:center;max-width:760px;margin:6px auto 0}
-.act button,.seg button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 2px;font-size:13px;cursor:pointer;white-space:nowrap}
+.act{display:flex;gap:8px;justify-content:center;max-width:760px;margin:6px auto 0}
+.act button,.seg button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;background:#fff;padding:0 2px;font-size:15px;cursor:pointer;white-space:nowrap}
 .act button:disabled{color:#8a8b92}
 .act [aria-expanded=true]{background:var(--ink);color:#fff}
 #panel{position:absolute;bottom:100%;left:0;right:0;padding:8px max(16px,50% - 380px);background:#fffffff2;border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));column-gap:24px}
@@ -67,10 +66,11 @@ input[type=range]{display:block;width:100%;height:34px;margin:0;accent-color:var
 <label for="rough"><span>紙のムラ <output></output></span><input id="rough" data-u="倍" type="range" min="0" max="1.5" step=".05" value=".5"></label>
 <label for="dens"><span>インクの濃さ <output></output></span><input id="dens" data-u="倍" type="range" min=".2" max="1.8" step=".05" value="1"></label>
 </div>
-<div id="kinds" role="group" aria-label="インクの種類"><button aria-pressed="true">染料<small>色が分かれる</small></button><button aria-pressed="false">顔料<small>粒が残る</small></button></div>
 <div class="row"><div id="inks" role="group" aria-label="落とすもの"></div></div>
 <div class="act">
-<button id="undo" disabled>1滴戻す</button><button id="again" disabled>もう一度</button><button id="clear">新しい紙</button><button id="dry" disabled>乾かす</button><button id="more" aria-expanded="false" aria-controls="panel">調整</button>
+<div id="kinds" role="group" aria-label="インクの種類"><button aria-pressed="true">染料</button><button aria-pressed="false">顔料</button></div>
+<button id="clear">新しい紙</button><button id="dry" disabled>乾かす</button>
+<button id="undo" hidden>1滴戻す</button><button id="again" hidden>もう一度</button><button id="more" hidden>調整</button>
 </div>
 </footer>
 <script>
@@ -113,6 +113,8 @@ for(int i=0;i<4;i++){ivec2 d=i==0?ivec2(1,0):i==1?ivec2(-1,0):i==2?ivec2(0,1):iv
  float f=.235*min(ka.r,kb.r)*(ub-ua-sl*cell/40.*(sl>0.?ua*ua:ub*ub));// 紙の中の水も、わずかに下へ
  n.r+=f;n.gba+=f*rf*(f>0.?b.gba/max(b.r,1e-4):a.gba/max(a.r,1e-4));
  vec4 b2=texelFetch(P,t,0),b3=texelFetch(M,t,0);float fw=f*RW/max(f>0.?b.r:a.r,1e-4);n2.xz+=fw*(f>0.?b2.xz:a2.xz);n3.xz+=fw*(f>0.?b3.xz:a3.xz);
+ // 繊維のすき間は道のりがまちまちなので、流れた分だけ染料の境目がなじむ
+ if(min(a.r,b.r)>.05)n.gba+=.8*abs(f)*rf*(b.gba/b.r-a.gba/a.r);
  float w=.012*min(ua,ub);n.gba+=w*(b.gba-a.gba);n2.xz+=.1*w*(b2.xz-a2.xz);n3.xz+=.1*w*(b3.xz-a3.xz);
  // 紙の上に残った液は、重さと表面張力で平らになろうとする
  if(min(a.r,b.r)>.7){vec4 h=texelFetch(R,t,0);float g=.04*mix(.3,1.,flat_)*(h.r-r0.r);r.r+=g;r.gba+=g*(g>0.?h.gba/max(h.r,1e-4):r0.gba/max(r0.r,1e-4));float gw=g/max(g>0.?h.r:r0.r,1e-4);n2.yw+=gw*(g>0.?b2.yw:a2.yw);n3.yw+=gw*(g>0.?b3.yw:a3.yw);}
@@ -274,7 +276,7 @@ const plip=(d,m,wet)=>{if(!sound||!ac||ac.state!=='running')return;const t=ac.cu
  const tone=(f0,f1,a,q,ln)=>{const s=ac.createOscillator(),g=ac.createGain();s.frequency.setValueAtTime(f0,q);s.frequency.exponentialRampToValueAtTime(f1,q+ln);g.gain.setValueAtTime(.0001,q);g.gain.exponentialRampToValueAtTime(a*vol,q+.002);g.gain.exponentialRampToValueAtTime(.0004,q+ln);s.connect(g);g.connect(pan);s.start(q);s.stop(q+ln+.02)};
  tone(240*(3.9/m.D),130,.55,t,.045);if(wet){const f=3260/(m.D*(.22+.08*U()));tone(f*.92,f*1.12,.3,t+.02,.09)}};
 const drop=(x,y,v,i=ink,k=kind)=>{const d={x,y,v,i,k,h:reach(),c:P().dens,s:rnd()*90,t:steps};drops.push(d);put(d)};
-const step=n=>{const s=P().sep,rf=[1-.05*s,1-.5*s,1-.78*s].map(v=>Math.max(.04,v));for(let i=0;i<n;i++){while(queue.length&&queue[0].t<=steps)put(queue.shift());run(pStep,B.f,W,HH,{S:A.s,R:A.r,P:A.p,M:A.m,K,rf,tilt:g,cell:cell(),evap:drying?5e-5:.8/(1200*rate())});[A,B]=[B,A];steps++}};
+const step=n=>{const s=P().sep,rf=[1-.08*s,1-.42*s,1-.67*s].map(v=>Math.max(.04,v));for(let i=0;i<n;i++){while(queue.length&&queue[0].t<=steps)put(queue.shift());run(pStep,B.f,W,HH,{S:A.s,R:A.r,P:A.p,M:A.m,K,rf,tilt:g,cell:cell(),evap:drying?5e-5:.8/(1200*rate())});[A,B]=[B,A];steps++}};
 const draw=()=>{run(pCopy,show[0].f,W,HH,{S:A.s});run(pCopy,show[1].f,W,HH,{S:A.r});run(pCopy,show[2].f,W,HH,{S:A.p});run(pCopy,show[3].f,W,HH,{S:A.m});run(pShow,null,cv.width,cv.height,{S:show[0].t,R:show[1].t,P:show[2].t,M:show[3].t,F:fib,N:[W,HH],C:[cv.width,cv.height],px:cv.width/(stage.clientWidth||1),...sprites()})};
 const clean=()=>{$('clk').textContent=$('spd').textContent='';fx=[];drying=0;since=null;wipe(A);wipe(B);hist.forEach(b=>wipe(b));hist.length=0;steps=last=0;queue=[];$('undo').disabled=true};
 const replay=()=>{clean();queue=drops.map(d=>({...d}));const t0=queue[0]?.t||0;queue.forEach(d=>d.t-=t0);drops.forEach(d=>d.t-=t0)};
